@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   addOperationLog,
@@ -17,6 +17,8 @@ import {
 import { fetchMaterialBatches } from '../api/materials';
 import { fileUrl } from '../api/misc';
 import {
+  APPROVAL_STATUS_COLORS,
+  APPROVAL_STATUS_LABELS,
   CONDITION_LEVEL_COLORS,
   CONDITION_LEVEL_LABELS,
   DECISION_COLORS,
@@ -1009,34 +1011,52 @@ function SidePanel({
       </div>
 
       <div className="card">
-        <div className="card-title">审批历史</div>
-        {steps.length === 0 ? (
+        <div className="card-title">审批历史（全部 {approvalTasks.length} 次）</div>
+        {approvalTasks.length === 0 ? (
           <EmptyState text="尚未发起审批" />
         ) : (
-          <div className="timeline">
-            {steps.map((step) => (
-              <div
-                key={step.id}
-                className={`timeline-item ${
-                  step.decision ? (step.decision === 'APPROVE' ? 'done' : 'bad') : 'pending'
-                }`}
-              >
-                <div className="timeline-head">
-                  <span className="timeline-title">{STEP_ROLE_LABELS[step.stepOrder] ?? `第 ${step.stepOrder} 步`}</span>
-                  {step.decision ? (
-                    <StatusBadge label={DECISION_LABELS[step.decision]} color={DECISION_COLORS[step.decision]} />
-                  ) : (
-                    <StatusBadge label="待审批" color="gray" />
-                  )}
-                </div>
-                <div className="timeline-body text-sm">
-                  {step.decidedByName && <div>审批人：{step.decidedByName}</div>}
-                  {step.decidedAt && <div>时间：{fmtTime(step.decidedAt)}</div>}
-                  {step.comment && <div>意见：{step.comment}</div>}
-                </div>
+          approvalTasks.map((task, idx) => (
+            <div key={task.id} className="approval-task-block">
+              <div className="flex-between" style={{ marginBottom: 6 }}>
+                <span className="text-sm">
+                  第 {idx + 1} 次提交 · {task.submittedByName || '—'}
+                  {task.createdAt ? ` · ${fmtTime(task.createdAt)}` : ''}
+                </span>
+                <StatusBadge
+                  label={APPROVAL_STATUS_LABELS[task.status] ?? task.status}
+                  color={APPROVAL_STATUS_COLORS[task.status] ?? 'gray'}
+                />
               </div>
-            ))}
-          </div>
+              <div className="timeline">
+                {[...task.steps]
+                  .sort((a, b) => a.stepOrder - b.stepOrder)
+                  .map((step) => (
+                    <div
+                      key={step.id}
+                      className={`timeline-item ${
+                        step.decision ? (step.decision === 'APPROVE' ? 'done' : 'bad') : 'pending'
+                      }`}
+                    >
+                      <div className="timeline-head">
+                        <span className="timeline-title">
+                          {STEP_ROLE_LABELS[step.stepOrder] ?? `第 ${step.stepOrder} 步`}
+                        </span>
+                        {step.decision ? (
+                          <StatusBadge label={DECISION_LABELS[step.decision]} color={DECISION_COLORS[step.decision]} />
+                        ) : (
+                          <StatusBadge label="待审批" color="gray" />
+                        )}
+                      </div>
+                      <div className="timeline-body text-sm">
+                        {step.decidedByName && <div>审批人：{step.decidedByName}</div>}
+                        {step.decidedAt && <div>时间：{fmtTime(step.decidedAt)}</div>}
+                        {step.comment && <div>意见：{step.comment}</div>}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          ))
         )}
       </div>
     </div>

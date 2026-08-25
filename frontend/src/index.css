@@ -1087,6 +1087,28 @@ a:hover {
   padding: 14px;
 }
 
+.flex-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kv.clickable {
+  cursor: pointer;
+}
+
+.kv.clickable:hover {
+  background: var(--paper-deep);
+  border-radius: var(--radius);
+}
+
+.approval-task-block + .approval-task-block {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+
 .kv {
   font-size: 13px;
   margin-bottom: 6px;
