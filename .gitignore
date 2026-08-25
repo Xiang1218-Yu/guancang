@@ -42,3 +42,6 @@ coverage/
 *.tmp
 *.temp
 .cache/
+
+# 本地对象存储回退目录
+backend/storage/
