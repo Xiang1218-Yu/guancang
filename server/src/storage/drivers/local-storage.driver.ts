@@ -41,10 +41,10 @@ export class LocalStorageDriver implements StorageDriver {
   }
 
   async getUrl(key: string): Promise<string> {
-    return `/api/storage/${key}`;
+    return encodeURI(`/api/storage/${key}`);
   }
 
   async getStableUrl(key: string): Promise<string> {
-    return `/api/storage/${key}`;
+    return encodeURI(`/api/storage/${key}`);
   }
 }

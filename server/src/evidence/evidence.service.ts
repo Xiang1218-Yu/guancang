@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EvidenceExport } from '../database/entities/evidence-export.entity';
@@ -136,7 +136,8 @@ export class EvidenceService {
       saved.errorMessage = (err as Error).message;
       await this.exportRepo.save(saved);
       this.logger.error(`证据导出失败: ${(err as Error).message}`);
-      throw err;
+      // 以 422 返回明确原因（如源影像缺失），前端可直接提示
+      throw new UnprocessableEntityException((err as Error).message);
     }
   }
 
@@ -213,39 +214,51 @@ export class EvidenceService {
     audits.push(...relatedAudits.filter((r) => !audits.some((a) => a.id === r.id)));
     audits.sort((a, b) => (a.createdAt > b.createdAt ? 1 : -1));
 
-    // 影像固化策略：源缺失则导出失败；固化写入失败则回退源对象稳定地址
+    // 影像固化策略：
+    //  - 源影像在对象存储中缺失 → 直接判定导出失败（数据完整性，不产生残缺证据包）
+    //  - 固化副本写入失败（存储故障）→ 回退源对象长期稳定地址，并标记 archived=false
     const imagesWithUrls: any[] = [];
-    let archivedCount = 0;
-    let fallbackCount = 0;
-    void archivedCount;
-    void fallbackCount;
-    const _legacyPromiseAllBlock = await Promise.all(
-      images.map(async (img) => {
-        const safeName = img.filename.replace(/[^\w\u4e00-\u9fa5.\-]+/g, '_');
-        const bundleKey = `evidence/${exportId}/images/${img.id}-${safeName}`;
-        try {
-          await this.storage.copyObject(img.storageKey, bundleKey);
-        } catch (e) {
-          this.logger.warn(`影像固化失败（仍保留原始引用）：${img.storageKey} - ${(e as Error).message}`);
-        }
-        return {
-          id: img.id,
-          filename: img.filename,
-          kind: img.kind,
-          caption: img.caption,
-          mimeType: img.mimeType,
-          size: Number(img.size),
-          uploadedBy: img.uploadedBy?.name,
-          uploadedAt: img.createdAt,
-          storageKey: img.storageKey,
-          bundleKey,
-          // 原始对象访问地址（短期）
-          url: await this.storage.getUrl(img.storageKey),
-          // 证据包内固化副本地址（长期有效）
-          bundleUrl: await this.storage.getStableUrl(bundleKey),
-        };
-      }),
-    );
+    for (const img of images) {
+      const safeName = img.filename.replace(/[^\w一-龥.\-]+/g, '_');
+      const bundleKey = `evidence/${exportId}/images/${img.id}-${safeName}`;
+      const sourceStableUrl = await this.storage.getStableUrl(img.storageKey);
+
+      const src = await this.storage.get(img.storageKey);
+      if (!src) {
+        throw new Error(`检查影像「${img.filename}」在对象存储中已缺失（${img.storageKey}），证据包导出中止，请先补齐影像`);
+      }
+
+      let archived = false;
+      let finalBundleUrl = sourceStableUrl;
+      try {
+        await this.storage.copyObject(img.storageKey, bundleKey);
+        archived = true;
+        finalBundleUrl = await this.storage.getStableUrl(bundleKey);
+      } catch (e) {
+        this.logger.warn(`影像固化副本写入失败，回退源对象稳定地址：${img.storageKey} - ${(e as Error).message}`);
+      }
+
+      imagesWithUrls.push({
+        id: img.id,
+        filename: img.filename,
+        kind: img.kind,
+        caption: img.caption,
+        mimeType: img.mimeType,
+        size: Number(img.size),
+        uploadedBy: img.uploadedBy?.name,
+        uploadedAt: img.createdAt,
+        storageKey: img.storageKey,
+        bundleKey: archived ? bundleKey : null,
+        archived,
+        url: await this.storage.getUrl(img.storageKey),
+        bundleUrl: finalBundleUrl,
+      });
+    }
+    const imageArchival = {
+      total: imagesWithUrls.length,
+      archived: imagesWithUrls.filter((i: any) => i.archived).length,
+      fallback: imagesWithUrls.filter((i: any) => !i.archived).length,
+    };
 
     return {
       exportId,
@@ -253,6 +266,7 @@ export class EvidenceService {
       exportedBy: { id: user.id, name: user.name, role: user.role, roleLabel: ROLE_LABELS[user.role] },
       scope: { collectionId: collection.id, planId: planId || null },
       storageDriver: this.storage.driverName,
+      imageArchival,
       collection: {
         id: collection.id,
         accessionNo: collection.accessionNo,
@@ -444,7 +458,7 @@ export class EvidenceService {
     lines.push('');
 
     lines.push(`## 三、检查影像（${m.images.length} 张）`);
-    lines.push('影像已随证据包固化到对象存储 evidence/ 目录，以下链接为证据包内长效地址：');
+    lines.push(`影像归档：${m.imageArchival?.archived ?? 0} 张已随证据包固化（evidence/ 目录长效地址），${m.imageArchival?.fallback ?? 0} 张回退源对象稳定地址。`);
     for (const img of m.images) {
       lines.push(`- [${img.filename}](${img.bundleUrl || img.url}) — ${img.kind}｜${img.caption || '无说明'}｜上传：${img.uploadedBy || '—'}`);
     }
