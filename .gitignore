@@ -42,3 +42,7 @@ coverage/
 *.tmp
 *.temp
 .cache/
+
+# 本地上传文件
+backend/uploads/
+uploads/
