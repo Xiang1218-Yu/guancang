@@ -71,8 +71,7 @@ ok "3个步骤已创建"
 
 echo "  [材料使用关联到步骤2（粘合）]"
 USAGE=$(jpost "$R_TOKEN" "/materials/$MATERIAL_ID/usages" "{\"planId\":\"$PLAN_ID\",\"stepId\":\"$S2_ID\",\"quantity\":5.0,\"unit\":\"克\",\"purpose\":\"裂纹粘合\"}")
-USAGE_ID=$(echo "$USAGE" | jsplit id)
-USAGE_STEP=$(echo "$USAGE" | jsplit step.stepId 2>/dev/null || echo "$USAGE" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const j=JSON.parse(d);process.stdout.write(j.stepId||'')})")
+USAGE_ID=$(echo "$USAGE" | node -pe "JSON.parse(require("fs").readFileSync(0)).id||""")
 if [ "$USAGE_STEP" = "$S2_ID" ]; then ok "材料使用已关联到步骤 $S2_ID"; else no "材料-步骤关联失败: stepId=$USAGE_STEP"; fi
 
 sec "5. 提交审批（事务创建首阶段审批+审计日志）"
@@ -112,8 +111,7 @@ NEW_S2=$(echo "$NEW_PLAN" | node -e "let d='';process.stdin.on('data',c=>d+=c);p
 NEW_S3=$(echo "$NEW_PLAN" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const j=JSON.parse(d);process.stdout.write(j.steps[2].id)})")
 NEW_STEP_COUNT=$(echo "$NEW_PLAN" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const j=JSON.parse(d);process.stdout.write(String(j.steps.length))})")
 NEW_STEP_STATUSES=$(echo "$NEW_PLAN" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const j=JSON.parse(d);process.stdout.write(j.steps.map(s=>s.status).join(','))})")
-NEW_USAGE_STEP=$(echo "$NEW_PLAN" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const j=JSON.parse(d);process.stdout.write(j.materialUsages[0].stepId||'')})")
-NEW_MAT_PURPOSE=$(echo "$NEW_PLAN" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const j=JSON.parse(d);process.stdout.write(j.materialUsages[0].purpose||'')})")
+NEW_NEW_MAT_PURPOSE=$(echo "$NEW_PLAN" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const j=JSON.parse(d);process.stdout.write(j.materialUsages[0].purpose||'')})")
 
 [ "$NEW_VERSION" = "2" ] && ok "新版本号: v$NEW_VERSION" || no "版本异常: $NEW_VERSION"
 [ "$NEW_STATUS" = "draft" ] && ok "新版本状态: draft（可编辑）" || no "状态异常: $NEW_STATUS"
